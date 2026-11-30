@@ -17,3 +17,38 @@ def get_all_pcs():
 
     finally:
         connection.close()
+
+def get_pc_availability(start_time, end_time):
+    connection = get_db_connection()
+
+    try:
+        with connection.cursor(cursor_factory=RealDictCursor) as cursor:
+            cursor.execute("""
+                SELECT
+                    p.pc_id,
+                    p.pc_number,
+                    p.is_operational,
+                    (
+                        p.is_operational
+                        AND NOT EXISTS (
+                            SELECT 1
+                            FROM bookings b
+                            LEFT JOIN booking_pcs bp
+                                ON b.booking_id = bp.booking_id
+                            WHERE b.status = 'confirmed'
+                            AND b.start_time < %s
+                            AND b.end_time > %s
+                            AND (
+                                b.booking_type = 'event'
+                                OR bp.pc_id = p.pc_id
+                            )
+                        )
+                    ) AS is_available
+                FROM pcs p
+                ORDER BY p.pc_number;
+            """, (end_time, start_time))
+
+            return cursor.fetchall()
+
+    finally:
+        connection.close()
