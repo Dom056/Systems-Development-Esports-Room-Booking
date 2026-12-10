@@ -10,7 +10,8 @@ def get_booking_settings():
             cursor.execute("""
                 SELECT opening_time, closing_time,
                        min_duration_minutes, max_duration_minutes,
-                       booking_interval_minutes, advance_booking_days
+                       booking_interval_minutes, advance_booking_days,
+                       max_practice_pcs
                 FROM booking_settings
                 WHERE settings_id = 1;
             """)

@@ -72,7 +72,9 @@ CREATE TABLE IF NOT EXISTS booking_settings (
     max_duration_minutes INTEGER NOT NULL,
     booking_interval_minutes INTEGER NOT NULL CHECK (booking_interval_minutes > 0),
     advance_booking_days INTEGER NOT NULL CHECK (advance_booking_days > 0),
+    max_practice_pcs INTEGER NOT NULL DEFAULT 6
 
+    CHECK (max_practice_pcs >= 2),
     CHECK (closing_time > opening_time),
     CHECK (max_duration_minutes >= min_duration_minutes)
 );
@@ -87,9 +89,10 @@ INSERT INTO booking_settings (
     min_duration_minutes,
     max_duration_minutes,
     booking_interval_minutes,
-    advance_booking_days
+    advance_booking_days,
+    max_practice_pcs
 )
-VALUES (1, '09:00', '22:00', 30, 180, 30, 14)
+VALUES (1, '09:00', '22:00', 30, 180, 30, 14, 6)
 ON CONFLICT (settings_id) DO NOTHING;
 
 -----------------------------------------

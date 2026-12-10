@@ -3,6 +3,7 @@ from zoneinfo import ZoneInfo #To support BST and GMT
 
 from app.repositories.settings_repository import get_booking_settings
 from app.repositories.pc_repository import get_all_pcs, get_pc_availability
+from app.repositories.booking_repository import has_booking_on_date
 
 
 # For booking validation errors
@@ -18,6 +19,7 @@ class BookingConflictError(Exception):
     pass
 
 
+# Ensures that booking times are valid, are made in the future and have a start and end time.
 def validate_booking_times(start_time, end_time):
     if start_time.tzinfo is None or end_time.tzinfo is None:
         raise BookingValidationError(
@@ -34,11 +36,8 @@ def validate_booking_times(start_time, end_time):
             "Bookings cannot be made in the past."
         )
 
-def validate_booking_settings(start_time, end_time, is_admin=False):
-    settings = get_booking_settings()
-
-    if settings is None:
-        raise RuntimeError("Booking settings could not be retrieved.")
+# Validates booking settings so that bookings aren't made outside defined restrictions. Admins bypass certain restrictions.
+def validate_booking_settings(start_time, end_time, settings, is_admin=False):
 
     # Convert booking times to UK local time
     uk_timezone = ZoneInfo("Europe/London")
@@ -99,7 +98,8 @@ def validate_booking_settings(start_time, end_time, is_admin=False):
                 "Booking exceeds the advance booking limit."
             )
 
-def validate_booking_type(booking_type, pc_ids, is_admin=False):
+# Validates the type of booking being made and the number of PCs selected, admins bypass certain restrictions.
+def validate_booking_type(booking_type, pc_ids, settings, is_admin=False):
 
     valid_types = ("individual", "practice", "event")
 
@@ -118,16 +118,20 @@ def validate_booking_type(booking_type, pc_ids, is_admin=False):
             "Individual bookings require exactly one PC."
         )
 
-    if booking_type == "practice" and not 2 <= len(pc_ids) <= 6:
-        raise BookingValidationError(
-            "Practice bookings require between 2 and 6 PCs."
-        )
+    if booking_type == "practice":
+        max_pcs = settings["max_practice_pcs"]
+
+        if not 2 <= len(pc_ids) <= max_pcs:
+            raise BookingValidationError(
+                f"Practice bookings require between 2 and {max_pcs} PCs."
+            )
 
     if booking_type == "event" and len(pc_ids) != 0:
         raise BookingValidationError(
             "Event bookings reserve the entire room."
         )
 
+# Checks that the selected PCs are valid, operational, and not duplicated.
 def validate_pc_selection(pc_ids):
 
     if not isinstance(pc_ids, list):
@@ -166,6 +170,7 @@ def validate_pc_selection(pc_ids):
                 f"PC {pc_lookup[pc_id]['pc_number']} is not operational."
             )
 
+# Checks for booking conflicts based on the booking type and the PCs selected.
 def validate_booking_conflicts(start_time, end_time, booking_type, pc_ids):
     pcs = get_pc_availability(start_time, end_time)
 
@@ -185,7 +190,23 @@ def validate_booking_conflicts(start_time, end_time, booking_type, pc_ids):
                     f"PC {pc['pc_number']} is unavailable during this period."
                 )
 
+# Checks if a user has already made a booking on the same day, bypassed by admins.
+def validate_daily_booking_limit(user_id, start_time, is_admin=False):
+
+    if is_admin:
+        return
+
+    booking_date = start_time.astimezone(
+        ZoneInfo("Europe/London")
+    ).date()
+
+    if has_booking_on_date(user_id, booking_date):
+        raise BookingConflictError(
+            "You can only make one booking per day."
+        )
+
 def validate_booking(
+    user_id,
     start_time,
     end_time,
     booking_type,
@@ -193,9 +214,16 @@ def validate_booking(
     is_admin=False
 ):
     validate_booking_times(start_time, end_time)
-    validate_booking_settings(start_time, end_time, is_admin)
+
+    settings = get_booking_settings()
+
+    if settings is None:
+        raise RuntimeError("Booking settings could not be retrieved.")
+
+    validate_booking_settings(start_time, end_time, settings, is_admin)
     validate_pc_selection(pc_ids)
-    validate_booking_type(booking_type, pc_ids, is_admin)
+    validate_booking_type(booking_type, pc_ids, settings, is_admin)
+    validate_daily_booking_limit(user_id, start_time, is_admin)
     validate_booking_conflicts(
         start_time, end_time, booking_type, pc_ids
     )
