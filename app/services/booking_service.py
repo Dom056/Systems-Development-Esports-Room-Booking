@@ -1,0 +1,201 @@
+from datetime import datetime, timezone, timedelta
+from zoneinfo import ZoneInfo #To support BST and GMT
+
+from app.repositories.settings_repository import get_booking_settings
+from app.repositories.pc_repository import get_all_pcs, get_pc_availability
+
+
+# For booking validation errors
+class BookingValidationError(ValueError):
+    pass
+
+# For booking permission errors 
+class BookingPermissionError(PermissionError):
+    pass
+
+# For booking conflict errors
+class BookingConflictError(Exception):
+    pass
+
+
+def validate_booking_times(start_time, end_time):
+    if start_time.tzinfo is None or end_time.tzinfo is None:
+        raise BookingValidationError(
+            "Timezone information is required."
+        )
+
+    if end_time <= start_time:
+        raise BookingValidationError(
+            "End time must be after start time."
+        )
+
+    if start_time < datetime.now(timezone.utc):
+        raise BookingValidationError(
+            "Bookings cannot be made in the past."
+        )
+
+def validate_booking_settings(start_time, end_time, is_admin=False):
+    settings = get_booking_settings()
+
+    if settings is None:
+        raise RuntimeError("Booking settings could not be retrieved.")
+
+    # Convert booking times to UK local time
+    uk_timezone = ZoneInfo("Europe/London")
+    local_start = start_time.astimezone(uk_timezone)
+    local_end = end_time.astimezone(uk_timezone)
+
+    # Calculate booking duration in minutes
+    duration = (
+        end_time.astimezone(timezone.utc)
+        - start_time.astimezone(timezone.utc)
+    ).total_seconds() / 60
+
+    # Validate opening hours
+    if (
+        local_start.date() != local_end.date()
+        or local_start.time() < settings["opening_time"]
+        or local_end.time() > settings["closing_time"]
+    ):
+        raise BookingValidationError(
+            "Bookings must be within opening hours."
+        )
+
+    # Validate minimum duration
+    if duration < settings["min_duration_minutes"]:
+        raise BookingValidationError(
+            "Booking does not meet the minimum duration."
+        )
+
+    # Validate booking intervals
+    interval = settings["booking_interval_minutes"]
+
+    for booking_time in (local_start, local_end):
+        minutes = booking_time.hour * 60 + booking_time.minute
+
+        if (
+            minutes % interval != 0
+            or booking_time.second != 0
+            or booking_time.microsecond != 0
+        ):
+            raise BookingValidationError(
+                f"Bookings must use {interval}-minute intervals."
+            )
+
+    # Restrictions that only apply to standard users
+    if not is_admin:
+
+        if duration > settings["max_duration_minutes"]:
+            raise BookingValidationError(
+                "Booking exceeds the maximum duration."
+            )
+
+        latest_booking = datetime.now(timezone.utc) + timedelta(
+            days=settings["advance_booking_days"]
+        )
+
+        if start_time > latest_booking:
+            raise BookingValidationError(
+                "Booking exceeds the advance booking limit."
+            )
+
+def validate_booking_type(booking_type, pc_ids, is_admin=False):
+
+    valid_types = ("individual", "practice", "event")
+
+    if booking_type not in valid_types:
+        raise BookingValidationError(
+            "Invalid booking type."
+        )
+
+    if booking_type == "event" and not is_admin:
+        raise BookingPermissionError(
+            "Only administrators can create event bookings."
+        )
+
+    if booking_type == "individual" and len(pc_ids) != 1:
+        raise BookingValidationError(
+            "Individual bookings require exactly one PC."
+        )
+
+    if booking_type == "practice" and not 2 <= len(pc_ids) <= 6:
+        raise BookingValidationError(
+            "Practice bookings require between 2 and 6 PCs."
+        )
+
+    if booking_type == "event" and len(pc_ids) != 0:
+        raise BookingValidationError(
+            "Event bookings reserve the entire room."
+        )
+
+def validate_pc_selection(pc_ids):
+
+    if not isinstance(pc_ids, list):
+        raise BookingValidationError(
+            "PC selection must be a list."
+        )
+
+    if any(type(pc_id) is not int for pc_id in pc_ids):
+        raise BookingValidationError(
+            "PC IDs must be integers."
+        )
+
+    if len(pc_ids) != len(set(pc_ids)):
+        raise BookingValidationError(
+            "Duplicate PCs cannot be selected."
+        )
+
+    if not pc_ids:
+        return
+
+    pcs = get_all_pcs()
+
+    pc_lookup = {
+        pc["pc_id"]: pc for pc in pcs
+    }
+
+    for pc_id in pc_ids:
+
+        if pc_id not in pc_lookup:
+            raise BookingValidationError(
+                f"PC ID {pc_id} does not exist."
+            )
+
+        if not pc_lookup[pc_id]["is_operational"]:
+            raise BookingValidationError(
+                f"PC {pc_lookup[pc_id]['pc_number']} is not operational."
+            )
+
+def validate_booking_conflicts(start_time, end_time, booking_type, pc_ids):
+    pcs = get_pc_availability(start_time, end_time)
+
+    # Whole-room events require all operational PCs to be available
+    if booking_type == "event":
+        for pc in pcs:
+            if pc["is_operational"] and not pc["is_available"]:
+                raise BookingConflictError(
+                    "The room is already booked during this period."
+                )
+
+    # Individual and practice bookings require selected PCs to be available
+    else:
+        for pc in pcs:
+            if pc["pc_id"] in pc_ids and not pc["is_available"]:
+                raise BookingConflictError(
+                    f"PC {pc['pc_number']} is unavailable during this period."
+                )
+
+def validate_booking(
+    start_time,
+    end_time,
+    booking_type,
+    pc_ids,
+    is_admin=False
+):
+    validate_booking_times(start_time, end_time)
+    validate_booking_settings(start_time, end_time, is_admin)
+    validate_pc_selection(pc_ids)
+    validate_booking_type(booking_type, pc_ids, is_admin)
+    validate_booking_conflicts(
+        start_time, end_time, booking_type, pc_ids
+    )

@@ -32,3 +32,26 @@ def get_all_bookings():
 
     finally:
         connection.close()
+
+# Checks if a user already has a booking on a specific date
+def has_booking_on_date(user_id, booking_date):
+    connection = get_db_connection()
+
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("""
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM bookings
+                    WHERE user_id = %s
+                    AND status = 'confirmed'
+                    AND (
+                        start_time AT TIME ZONE 'Europe/London'
+                    )::date = %s
+                );
+            """, (user_id, booking_date))
+
+            return cursor.fetchone()[0]
+
+    finally:
+        connection.close()
