@@ -3,7 +3,7 @@ from zoneinfo import ZoneInfo #To support BST and GMT
 
 from app.repositories.settings_repository import get_booking_settings
 from app.repositories.pc_repository import get_all_pcs, get_pc_availability
-from app.repositories.booking_repository import has_booking_on_date
+from app.repositories.booking_repository import has_booking_on_date, has_room_conflict
 
 
 # For booking validation errors
@@ -172,18 +172,18 @@ def validate_pc_selection(pc_ids):
 
 # Checks for booking conflicts based on the booking type and the PCs selected.
 def validate_booking_conflicts(start_time, end_time, booking_type, pc_ids):
-    pcs = get_pc_availability(start_time, end_time)
 
-    # Whole-room events require all operational PCs to be available
+    # Whole-room events require the entire room to be available
     if booking_type == "event":
-        for pc in pcs:
-            if pc["is_operational"] and not pc["is_available"]:
-                raise BookingConflictError(
-                    "The room is already booked during this period."
-                )
+        if has_room_conflict(start_time, end_time):
+            raise BookingConflictError(
+                "The room is already booked during this period."
+            )
 
     # Individual and practice bookings require selected PCs to be available
     else:
+        pcs = get_pc_availability(start_time, end_time)
+
         for pc in pcs:
             if pc["pc_id"] in pc_ids and not pc["is_available"]:
                 raise BookingConflictError(

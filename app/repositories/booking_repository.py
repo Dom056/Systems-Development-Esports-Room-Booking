@@ -55,3 +55,24 @@ def has_booking_on_date(user_id, booking_date):
 
     finally:
         connection.close()
+
+# Checks if there is any room conflicts at a given time.
+def has_room_conflict(start_time, end_time):
+    connection = get_db_connection()
+
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("""
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM bookings
+                    WHERE status = 'confirmed'
+                    AND start_time < %s
+                    AND end_time > %s
+                );
+            """, (end_time, start_time))
+
+            return cursor.fetchone()[0]
+
+    finally:
+        connection.close()
