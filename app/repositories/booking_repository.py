@@ -128,3 +128,23 @@ def insert_booking(
 def acquire_booking_lock(connection):
     with connection.cursor() as cursor:
         cursor.execute("SELECT pg_advisory_xact_lock(1);")
+
+# Retrieves a booking ID
+def get_booking_by_id(connection, booking_id):
+    with connection.cursor(cursor_factory=RealDictCursor) as cursor:
+        cursor.execute("""
+            SELECT *
+            FROM bookings
+            WHERE booking_id = %s;
+        """, (booking_id,))
+
+        return cursor.fetchone()
+
+# Bookings are cancelled by updating their status instead of deleting them.
+def cancel_booking_by_id(connection, booking_id):
+    with connection.cursor() as cursor:
+        cursor.execute("""
+            UPDATE bookings
+            SET status = 'cancelled'
+            WHERE booking_id = %s;
+        """, (booking_id,))

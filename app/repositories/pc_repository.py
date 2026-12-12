@@ -19,7 +19,8 @@ def get_all_pcs(connection=None):
             return cursor.fetchall()
 
     finally:
-        connection.close()
+        if owns_connection:
+            connection.close()
 
 def get_pc_availability(start_time, end_time, connection=None):
     owns_connection = connection is None

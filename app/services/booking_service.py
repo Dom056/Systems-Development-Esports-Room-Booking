@@ -3,7 +3,15 @@ from zoneinfo import ZoneInfo #To support BST and GMT
 
 from app.repositories.settings_repository import get_booking_settings
 from app.repositories.pc_repository import get_all_pcs, get_pc_availability
-from app.repositories.booking_repository import has_booking_on_date, has_room_conflict
+from app.repositories.booking_repository import (
+    has_booking_on_date,
+    has_room_conflict,
+    acquire_booking_lock,
+    insert_booking,
+    get_booking_by_id,
+    cancel_booking_by_id
+)
+from app.database.postgres import get_db_connection
 
 
 # For booking validation errors
@@ -16,6 +24,10 @@ class BookingPermissionError(PermissionError):
 
 # For booking conflict errors
 class BookingConflictError(Exception):
+    pass
+
+# For booking not found errors
+class BookingNotFoundError(Exception):
     pass
 
 
@@ -228,3 +240,98 @@ def validate_booking(
     validate_booking_conflicts(
         start_time, end_time, booking_type, pc_ids, connection
     )
+
+# Only creates a booking if all validation passes. Removes booking if validation fails.
+def create_booking(
+    user_id,
+    booking_type,
+    title,
+    start_time,
+    end_time,
+    pc_ids,
+    is_admin=False
+):
+    if not isinstance(title, str) or not title.strip():
+        raise BookingValidationError(
+            "A booking title is required."
+        )
+
+    title = title.strip()
+
+    if len(title) > 150:
+        raise BookingValidationError(
+            "Booking titles cannot exceed 150 characters."
+        )
+
+    connection = get_db_connection()
+
+    try:
+        acquire_booking_lock(connection)
+
+        validate_booking(
+            user_id,
+            start_time,
+            end_time,
+            booking_type,
+            pc_ids,
+            is_admin,
+            connection
+        )
+
+        booking_id = insert_booking(
+            connection,
+            user_id,
+            booking_type,
+            title,
+            start_time,
+            end_time,
+            pc_ids
+        )
+
+        connection.commit()
+
+        return booking_id
+
+    except Exception:
+        connection.rollback()   
+        raise
+
+# Gives user ability to cancel bookings with some restrictions in place. Admins can cancel any bookings.
+def cancel_booking(booking_id, user_id, is_admin=False):
+    connection = get_db_connection()
+
+    try:
+        acquire_booking_lock(connection)
+
+        booking = get_booking_by_id(connection, booking_id)
+
+        if booking is None:
+            raise BookingNotFoundError(
+                "Booking not found."
+            )
+
+        if booking["user_id"] != user_id and not is_admin:
+            raise BookingPermissionError(
+                "You cannot cancel another user's booking."
+            )
+
+        if booking["status"] == "cancelled":
+            raise BookingConflictError(
+                "This booking has already been cancelled."
+            )
+
+        if booking["start_time"] <= datetime.now(timezone.utc):
+            raise BookingValidationError(
+                "Bookings cannot be cancelled after they have started."
+            )
+
+        cancel_booking_by_id(connection, booking_id)
+
+        connection.commit()
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        connection.close()
