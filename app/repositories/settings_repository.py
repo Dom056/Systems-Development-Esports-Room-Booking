@@ -2,8 +2,11 @@ from psycopg2.extras import RealDictCursor
 from app.database.postgres import get_db_connection
 
 
-def get_booking_settings():
-    connection = get_db_connection()
+def get_booking_settings(connection=None):
+    owns_connection = connection is None
+
+    if owns_connection:
+        connection = get_db_connection()
 
     try:
         with connection.cursor(cursor_factory=RealDictCursor) as cursor:
@@ -19,4 +22,5 @@ def get_booking_settings():
             return cursor.fetchone()
 
     finally:
-        connection.close()
+        if owns_connection:
+            connection.close()

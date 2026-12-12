@@ -34,8 +34,11 @@ def get_all_bookings():
         connection.close()
 
 # Checks if a user already has a booking on a specific date
-def has_booking_on_date(user_id, booking_date):
-    connection = get_db_connection()
+def has_booking_on_date(user_id, booking_date, connection=None):
+    owns_connection = connection is None
+
+    if owns_connection:
+        connection = get_db_connection()
 
     try:
         with connection.cursor() as cursor:
@@ -54,11 +57,15 @@ def has_booking_on_date(user_id, booking_date):
             return cursor.fetchone()[0]
 
     finally:
-        connection.close()
+        if owns_connection:
+            connection.close()
 
 # Checks if there is any room conflicts at a given time.
-def has_room_conflict(start_time, end_time):
-    connection = get_db_connection()
+def has_room_conflict(start_time, end_time, connection=None):
+    owns_connection = connection is None
+
+    if owns_connection:
+        connection = get_db_connection()
 
     try:
         with connection.cursor() as cursor:
@@ -75,4 +82,49 @@ def has_room_conflict(start_time, end_time):
             return cursor.fetchone()[0]
 
     finally:
-        connection.close()
+        if owns_connection:
+            connection.close()
+
+# Inserts a booking created into the database and associated PCs with it 
+def insert_booking(
+    connection,
+    user_id,
+    booking_type,
+    title,
+    start_time,
+    end_time,
+    pc_ids
+):
+    with connection.cursor() as cursor:
+        cursor.execute("""
+            INSERT INTO bookings (
+                user_id,
+                booking_type,
+                title,
+                start_time,
+                end_time
+            )
+            VALUES (%s, %s, %s, %s, %s)
+            RETURNING booking_id;
+        """, (
+            user_id,
+            booking_type,
+            title,
+            start_time,
+            end_time
+        ))
+
+        booking_id = cursor.fetchone()[0]
+
+        for pc_id in pc_ids:
+            cursor.execute("""
+                INSERT INTO booking_pcs (booking_id, pc_id)
+                VALUES (%s, %s);
+            """, (booking_id, pc_id))
+
+        return booking_id
+
+# Acquires a lock to prevent race conditions if multiple bookings are being made at the same time.
+def acquire_booking_lock(connection):
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(1);")

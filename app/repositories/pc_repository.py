@@ -2,8 +2,11 @@ from psycopg2.extras import RealDictCursor
 from app.database.postgres import get_db_connection
 
 
-def get_all_pcs():
-    connection = get_db_connection()
+def get_all_pcs(connection=None):
+    owns_connection = connection is None
+
+    if owns_connection:
+        connection = get_db_connection()
 
     try:
         with connection.cursor(cursor_factory=RealDictCursor) as cursor:
@@ -18,8 +21,11 @@ def get_all_pcs():
     finally:
         connection.close()
 
-def get_pc_availability(start_time, end_time):
-    connection = get_db_connection()
+def get_pc_availability(start_time, end_time, connection=None):
+    owns_connection = connection is None
+
+    if owns_connection:
+        connection = get_db_connection()
 
     try:
         with connection.cursor(cursor_factory=RealDictCursor) as cursor:
@@ -51,4 +57,5 @@ def get_pc_availability(start_time, end_time):
             return cursor.fetchall()
 
     finally:
-        connection.close()
+        if owns_connection:
+            connection.close()

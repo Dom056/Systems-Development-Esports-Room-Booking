@@ -132,7 +132,7 @@ def validate_booking_type(booking_type, pc_ids, settings, is_admin=False):
         )
 
 # Checks that the selected PCs are valid, operational, and not duplicated.
-def validate_pc_selection(pc_ids):
+def validate_pc_selection(pc_ids, connection=None):
 
     if not isinstance(pc_ids, list):
         raise BookingValidationError(
@@ -152,7 +152,7 @@ def validate_pc_selection(pc_ids):
     if not pc_ids:
         return
 
-    pcs = get_all_pcs()
+    pcs = get_all_pcs(connection)
 
     pc_lookup = {
         pc["pc_id"]: pc for pc in pcs
@@ -171,18 +171,18 @@ def validate_pc_selection(pc_ids):
             )
 
 # Checks for booking conflicts based on the booking type and the PCs selected.
-def validate_booking_conflicts(start_time, end_time, booking_type, pc_ids):
+def validate_booking_conflicts(start_time, end_time, booking_type, pc_ids, connection=None):
 
     # Whole-room events require the entire room to be available
     if booking_type == "event":
-        if has_room_conflict(start_time, end_time):
+        if has_room_conflict(start_time, end_time, connection):
             raise BookingConflictError(
                 "The room is already booked during this period."
             )
 
     # Individual and practice bookings require selected PCs to be available
     else:
-        pcs = get_pc_availability(start_time, end_time)
+        pcs = get_pc_availability(start_time, end_time, connection)
 
         for pc in pcs:
             if pc["pc_id"] in pc_ids and not pc["is_available"]:
@@ -191,7 +191,7 @@ def validate_booking_conflicts(start_time, end_time, booking_type, pc_ids):
                 )
 
 # Checks if a user has already made a booking on the same day, bypassed by admins.
-def validate_daily_booking_limit(user_id, start_time, is_admin=False):
+def validate_daily_booking_limit(user_id, start_time, is_admin=False, connection=None):
 
     if is_admin:
         return
@@ -200,7 +200,7 @@ def validate_daily_booking_limit(user_id, start_time, is_admin=False):
         ZoneInfo("Europe/London")
     ).date()
 
-    if has_booking_on_date(user_id, booking_date):
+    if has_booking_on_date(user_id, booking_date, connection):
         raise BookingConflictError(
             "You can only make one booking per day."
         )
@@ -211,19 +211,20 @@ def validate_booking(
     end_time,
     booking_type,
     pc_ids,
-    is_admin=False
+    is_admin=False,
+    connection=None
 ):
     validate_booking_times(start_time, end_time)
 
-    settings = get_booking_settings()
+    settings = get_booking_settings(connection)
 
     if settings is None:
         raise RuntimeError("Booking settings could not be retrieved.")
 
     validate_booking_settings(start_time, end_time, settings, is_admin)
-    validate_pc_selection(pc_ids)
+    validate_pc_selection(pc_ids, connection)
     validate_booking_type(booking_type, pc_ids, settings, is_admin)
-    validate_daily_booking_limit(user_id, start_time, is_admin)
+    validate_daily_booking_limit(user_id, start_time, is_admin, connection)
     validate_booking_conflicts(
-        start_time, end_time, booking_type, pc_ids
+        start_time, end_time, booking_type, pc_ids, connection
     )
