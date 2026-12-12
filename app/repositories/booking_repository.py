@@ -61,7 +61,7 @@ def has_booking_on_date(user_id, booking_date, connection=None):
             connection.close()
 
 # Checks if there is any room conflicts at a given time.
-def has_room_conflict(start_time, end_time, connection=None):
+def has_room_conflict(start_time, end_time, connection=None, exclude_booking_id=None):
     owns_connection = connection is None
 
     if owns_connection:
@@ -76,11 +76,11 @@ def has_room_conflict(start_time, end_time, connection=None):
                     WHERE status = 'confirmed'
                     AND start_time < %s
                     AND end_time > %s
+                    AND booking_id IS DISTINCT FROM %s
                 );
-            """, (end_time, start_time))
+            """, (end_time, start_time, exclude_booking_id))
 
             return cursor.fetchone()[0]
-
     finally:
         if owns_connection:
             connection.close()
@@ -148,3 +148,67 @@ def cancel_booking_by_id(connection, booking_id):
             SET status = 'cancelled'
             WHERE booking_id = %s;
         """, (booking_id,))
+
+# checks if the user already has a booking on a specified day.
+def has_booking_on_date(user_id, booking_date, connection=None, exclude_booking_id=None):
+    owns_connection = connection is None
+
+    if owns_connection:
+        connection = get_db_connection()
+
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("""
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM bookings
+                    WHERE user_id = %s
+                    AND status = 'confirmed'
+                    AND (
+                        start_time AT TIME ZONE 'Europe/London'
+                    )::date = %s
+                    AND booking_id IS DISTINCT FROM %s
+                );
+            """, (user_id, booking_date, exclude_booking_id))
+
+            return cursor.fetchone()[0]
+    finally:
+        if owns_connection:
+            connection.close()
+
+# Updates a booking's details and the selected PCs in the database.
+def update_booking(
+    connection,
+    booking_id,
+    booking_type,
+    title,
+    start_time,
+    end_time,
+    pc_ids
+):
+    with connection.cursor() as cursor:
+        cursor.execute("""
+            UPDATE bookings
+            SET booking_type = %s,
+                title = %s,
+                start_time = %s,
+                end_time = %s
+            WHERE booking_id = %s;
+        """, (
+            booking_type,
+            title,
+            start_time,
+            end_time,
+            booking_id
+        ))
+
+        cursor.execute("""
+            DELETE FROM booking_pcs
+            WHERE booking_id = %s;
+        """, (booking_id,))
+
+        for pc_id in pc_ids:
+            cursor.execute("""
+                INSERT INTO booking_pcs (booking_id, pc_id)
+                VALUES (%s, %s);
+            """, (booking_id, pc_id))

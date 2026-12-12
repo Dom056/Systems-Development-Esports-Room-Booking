@@ -8,7 +8,8 @@ from app.services.booking_service import (
     BookingValidationError,
     BookingPermissionError,
     BookingConflictError,
-    BookingNotFoundError
+    BookingNotFoundError,
+    modify_booking
 )
 
 booking_api = Blueprint("booking_api", __name__, url_prefix="/api/bookings")
@@ -100,3 +101,49 @@ def remove_booking(booking_id):
     except Exception:
         current_app.logger.exception("Failed to cancel booking")
         return jsonify({"error": "Failed to cancel booking"}), 500
+
+# Edits a booking by its ID
+@booking_api.route("/<int:booking_id>", methods=["PUT"])
+def edit_booking(booking_id):
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({"error": "Invalid request body"}), 400
+
+    try:
+        start_time = datetime.fromisoformat(data.get("start_time", ""))
+        end_time = datetime.fromisoformat(data.get("end_time", ""))
+
+        modify_booking(
+            booking_id=booking_id,
+            user_id=1,
+            booking_type=data.get("booking_type"),
+            title=data.get("title"),
+            start_time=start_time,
+            end_time=end_time,
+            pc_ids=data.get("pc_ids", []),
+            is_admin=False
+        )
+
+        return jsonify({
+            "message": "Booking modified successfully"
+        }), 200
+
+    except BookingNotFoundError as error:
+        return jsonify({"error": str(error)}), 404
+
+    except BookingValidationError as error:
+        return jsonify({"error": str(error)}), 400
+
+    except BookingPermissionError as error:
+        return jsonify({"error": str(error)}), 403
+
+    except BookingConflictError as error:
+        return jsonify({"error": str(error)}), 409
+
+    except (ValueError, TypeError):
+        return jsonify({"error": "Invalid or missing date/time"}), 400
+
+    except Exception:
+        current_app.logger.exception("Failed to modify booking")
+        return jsonify({"error": "Failed to modify booking"}), 500

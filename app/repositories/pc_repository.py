@@ -22,7 +22,7 @@ def get_all_pcs(connection=None):
         if owns_connection:
             connection.close()
 
-def get_pc_availability(start_time, end_time, connection=None):
+def get_pc_availability(start_time, end_time, connection=None, exclude_booking_id=None):
     owns_connection = connection is None
 
     if owns_connection:
@@ -45,6 +45,7 @@ def get_pc_availability(start_time, end_time, connection=None):
                             WHERE b.status = 'confirmed'
                             AND b.start_time < %s
                             AND b.end_time > %s
+                            AND b.booking_id IS DISTINCT FROM %s
                             AND (
                                 b.booking_type = 'event'
                                 OR bp.pc_id = p.pc_id
@@ -53,10 +54,9 @@ def get_pc_availability(start_time, end_time, connection=None):
                     ) AS is_available
                 FROM pcs p
                 ORDER BY p.pc_number;
-            """, (end_time, start_time))
+            """, (end_time, start_time, exclude_booking_id))
 
             return cursor.fetchall()
-
     finally:
         if owns_connection:
             connection.close()

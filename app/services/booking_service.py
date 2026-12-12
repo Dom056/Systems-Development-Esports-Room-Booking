@@ -9,7 +9,8 @@ from app.repositories.booking_repository import (
     acquire_booking_lock,
     insert_booking,
     get_booking_by_id,
-    cancel_booking_by_id
+    cancel_booking_by_id,
+    update_booking
 )
 from app.database.postgres import get_db_connection
 
@@ -183,18 +184,18 @@ def validate_pc_selection(pc_ids, connection=None):
             )
 
 # Checks for booking conflicts based on the booking type and the PCs selected.
-def validate_booking_conflicts(start_time, end_time, booking_type, pc_ids, connection=None):
+def validate_booking_conflicts(start_time, end_time, booking_type, pc_ids, connection=None, exclude_booking_id=None):
 
     # Whole-room events require the entire room to be available
     if booking_type == "event":
-        if has_room_conflict(start_time, end_time, connection):
+        if has_room_conflict(start_time, end_time, connection, exclude_booking_id):
             raise BookingConflictError(
                 "The room is already booked during this period."
             )
 
     # Individual and practice bookings require selected PCs to be available
     else:
-        pcs = get_pc_availability(start_time, end_time, connection)
+        pcs = get_pc_availability(start_time, end_time, connection, exclude_booking_id)
 
         for pc in pcs:
             if pc["pc_id"] in pc_ids and not pc["is_available"]:
@@ -203,7 +204,7 @@ def validate_booking_conflicts(start_time, end_time, booking_type, pc_ids, conne
                 )
 
 # Checks if a user has already made a booking on the same day, bypassed by admins.
-def validate_daily_booking_limit(user_id, start_time, is_admin=False, connection=None):
+def validate_daily_booking_limit(user_id, start_time, is_admin=False, connection=None, exclude_booking_id=None):
 
     if is_admin:
         return
@@ -212,7 +213,7 @@ def validate_daily_booking_limit(user_id, start_time, is_admin=False, connection
         ZoneInfo("Europe/London")
     ).date()
 
-    if has_booking_on_date(user_id, booking_date, connection):
+    if has_booking_on_date(user_id, booking_date, connection, exclude_booking_id):
         raise BookingConflictError(
             "You can only make one booking per day."
         )
@@ -224,7 +225,8 @@ def validate_booking(
     booking_type,
     pc_ids,
     is_admin=False,
-    connection=None
+    connection=None,
+    exclude_booking_id=None
 ):
     validate_booking_times(start_time, end_time)
 
@@ -236,9 +238,9 @@ def validate_booking(
     validate_booking_settings(start_time, end_time, settings, is_admin)
     validate_pc_selection(pc_ids, connection)
     validate_booking_type(booking_type, pc_ids, settings, is_admin)
-    validate_daily_booking_limit(user_id, start_time, is_admin, connection)
+    validate_daily_booking_limit(user_id, start_time, is_admin, connection, exclude_booking_id)
     validate_booking_conflicts(
-        start_time, end_time, booking_type, pc_ids, connection
+        start_time, end_time, booking_type, pc_ids, connection, exclude_booking_id
     )
 
 # Only creates a booking if all validation passes. Removes booking if validation fails.
@@ -326,6 +328,86 @@ def cancel_booking(booking_id, user_id, is_admin=False):
             )
 
         cancel_booking_by_id(connection, booking_id)
+
+        connection.commit()
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        connection.close()
+
+# Modifies an existing booking
+def modify_booking(
+    booking_id,
+    user_id,
+    booking_type,
+    title,
+    start_time,
+    end_time,
+    pc_ids,
+    is_admin=False
+):
+    if not isinstance(title, str) or not title.strip():
+        raise BookingValidationError(
+            "A booking title is required."
+        )
+
+    title = title.strip()
+
+    if len(title) > 150:
+        raise BookingValidationError(
+            "Booking titles cannot exceed 150 characters."
+        )
+
+    connection = get_db_connection()
+
+    try:
+        acquire_booking_lock(connection)
+
+        booking = get_booking_by_id(connection, booking_id)
+
+        if booking is None:
+            raise BookingNotFoundError(
+                "Booking not found."
+            )
+
+        if booking["user_id"] != user_id and not is_admin:
+            raise BookingPermissionError(
+                "You cannot modify another user's booking."
+            )
+
+        if booking["status"] == "cancelled":
+            raise BookingConflictError(
+                "Cancelled bookings cannot be modified."
+            )
+
+        if booking["start_time"] <= datetime.now(timezone.utc):
+            raise BookingValidationError(
+                "Bookings cannot be modified after they have started."
+            )
+
+        validate_booking(
+            booking["user_id"],
+            start_time,
+            end_time,
+            booking_type,
+            pc_ids,
+            is_admin,
+            connection,
+            booking_id
+        )
+
+        update_booking(
+            connection,
+            booking_id,
+            booking_type,
+            title,
+            start_time,
+            end_time,
+            pc_ids
+        )
 
         connection.commit()
 
