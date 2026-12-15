@@ -1,6 +1,7 @@
 from flask import Flask
 from dotenv import load_dotenv
 from app.firebase import initialise_firebase
+from app.routes.authentication_routes import authentication_api
 
 
 def create_app():
@@ -18,5 +19,6 @@ def create_app():
     app.register_blueprint(pc_api)
     app.register_blueprint(settings_api)
     app.register_blueprint(booking_api)
+    app.register_blueprint(authentication_api)
 
     return app
