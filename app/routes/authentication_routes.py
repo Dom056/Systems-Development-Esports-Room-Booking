@@ -1,4 +1,4 @@
-from flask import Blueprint, jsonify, request, g
+from flask import Blueprint, jsonify, request, g, current_app
 from firebase_admin import auth, exceptions
 import secrets
 import time
@@ -10,6 +10,11 @@ from app.services.authentication_service import (
     cookie_secure,
     valid_csrf_token,
     login_required
+)
+
+from app.repositories.user_repository import (
+    get_user_by_firebase_uid,
+    create_user
 )
 
 authentication_api = Blueprint("authentication_api", __name__, url_prefix="/api")
@@ -55,6 +60,21 @@ def login():
         if time.time() - decoded["auth_time"] > 300:
             return jsonify({"error": "Recent sign-in required"}), 401
 
+        firebase_uid = decoded["uid"]
+        email = decoded.get("email")
+        full_name = decoded.get("name") or email
+
+        if not email or not decoded.get("email_verified"):
+            return jsonify({"error": "Verified email required"}), 403
+
+        if decoded.get("firebase", {}).get("sign_in_provider") != "google.com":
+            return jsonify({"error": "Google Sign-In required"}), 403
+
+        user = get_user_by_firebase_uid(firebase_uid)
+
+        if user is None:
+            create_user(firebase_uid, email, full_name)
+
         session_cookie = auth.create_session_cookie(
             id_token,
             expires_in=SESSION_DURATION
@@ -70,6 +90,10 @@ def login():
 
     except exceptions.FirebaseError:
         return jsonify({"error": "Authentication service unavailable"}), 503
+
+    except Exception:
+        current_app.logger.exception("Failed to complete login")
+        return jsonify({"error": "Unable to complete login"}), 500
 
     if isinstance(session_cookie, bytes):
         session_cookie = session_cookie.decode("utf-8")
@@ -103,9 +127,21 @@ def logout():
 @authentication_api.route("/me", methods=["GET"])
 @login_required
 def get_current_user():
-    return jsonify({
-        "uid": g.uid,
-        "name": g.firebase_user.get("name"),
-        "email": g.firebase_user.get("email"),
-        "picture": g.firebase_user.get("picture")
-    })
+    try:
+        user = get_user_by_firebase_uid(g.uid)
+
+        if user is None:
+            return jsonify({"error": "User account not found"}), 404
+
+        return jsonify({
+            "user_id": user["user_id"],
+            "uid": user["firebase_uid"],
+            "name": user["full_name"],
+            "email": user["email"],
+            "role": user["role_name"],
+            "picture": g.firebase_user.get("picture")
+        })
+
+    except Exception:
+        current_app.logger.exception("Failed to retrieve user")
+        return jsonify({"error": "Unable to retrieve user"}), 500

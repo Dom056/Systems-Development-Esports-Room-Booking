@@ -19,7 +19,7 @@ ON CONFLICT (role_name) DO NOTHING;
 -- Stores registered users and their info 
 CREATE TABLE IF NOT EXISTS users (
     user_id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    google_id VARCHAR(255) NOT NULL UNIQUE,
+    firebase_uid VARCHAR(255) NOT NULL UNIQUE,
     email VARCHAR(255) NOT NULL UNIQUE,
     full_name VARCHAR(150) NOT NULL,
     role_id INTEGER NOT NULL REFERENCES roles(role_id),
