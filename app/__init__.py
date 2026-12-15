@@ -1,11 +1,13 @@
 from flask import Flask
 from dotenv import load_dotenv
+from app.firebase import initialise_firebase
 
 
 def create_app():
     load_dotenv()
 
     app = Flask(__name__)
+    initialise_firebase()
 
     from app.routes import main
     from app.routes.pc_routes import pc_api

@@ -1,4 +1,4 @@
-from flask import Blueprint, jsonify, current_app
+from flask import Blueprint, jsonify, current_app, render_template
 from app.database.postgres import get_db_connection
 
 main = Blueprint("main", __name__)
@@ -6,7 +6,7 @@ main = Blueprint("main", __name__)
 
 @main.route("/")
 def home():
-    return "Esports Room Booking System"
+    return render_template("login_page.html")
 
 
 @main.route("/sys-status/db")
