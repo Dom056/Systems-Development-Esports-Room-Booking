@@ -1,7 +1,8 @@
 from datetime import timedelta
 from functools import wraps
-from flask import request, jsonify, g
+from flask import request, jsonify, g, current_app
 from firebase_admin import auth, exceptions
+from app.repositories.user_repository import get_user_by_firebase_uid
 import hmac
 import os
 
@@ -53,6 +54,32 @@ def login_required(view):
 
         g.uid = decoded["uid"]
         g.firebase_user = decoded
+
+        try:
+            user = get_user_by_firebase_uid(g.uid)
+
+            if user is None:
+                return jsonify({"error": "User account not found"}), 403
+
+            g.user_id = user["user_id"]
+            g.is_admin = user["role_name"] == "admin"
+            g.user = user
+
+        except Exception:
+            current_app.logger.exception("Failed to retrieve authenticated user")
+            return jsonify({"error": "Unable to retrieve user"}), 500
+
+        return view(*args, **kwargs)
+
+    return wrapped
+
+# Ensures that user has admin privileges to access certain routes.
+def admin_required(view):
+    @wraps(view)
+    @login_required
+    def wrapped(*args, **kwargs):
+        if not g.is_admin:
+            return jsonify({"error": "Administrator access required"}), 403
 
         return view(*args, **kwargs)
 

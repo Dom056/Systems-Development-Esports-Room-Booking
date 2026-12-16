@@ -1,4 +1,4 @@
-from flask import Blueprint, jsonify, current_app, request
+from flask import Blueprint, jsonify, current_app, request, g
 from app.repositories.booking_repository import get_all_bookings
 from datetime import datetime
 
@@ -12,10 +12,16 @@ from app.services.booking_service import (
     modify_booking
 )
 
+from app.services.authentication_service import (
+    login_required,
+    valid_csrf_token
+)
+
 booking_api = Blueprint("booking_api", __name__, url_prefix="/api/bookings")
 
-
+# Retrieves all bookings from the database.
 @booking_api.route("", methods=["GET"])
+@login_required
 def get_bookings():
     try:
         bookings = get_all_bookings()
@@ -30,25 +36,29 @@ def get_bookings():
         current_app.logger.exception("Failed to retrieve bookings")
         return jsonify({"error": "Failed to retrieve bookings"}), 500
 
+# Creates a new booking 
 @booking_api.route("", methods=["POST"])
+@login_required
 def add_booking():
     data = request.get_json(silent=True)
 
     if not isinstance(data, dict):
         return jsonify({"error": "Invalid request body"}), 400
-
+    
+    if not valid_csrf_token():
+        return jsonify({"error": "Invalid CSRF token"}), 403
     try:
         start_time = datetime.fromisoformat(data.get("start_time", ""))
         end_time = datetime.fromisoformat(data.get("end_time", ""))
 
         booking_id = create_booking(
-            user_id=1,
+            user_id=g.user_id,
             booking_type=data.get("booking_type"),
             title=data.get("title"),
             start_time=start_time,
             end_time=end_time,
             pc_ids=data.get("pc_ids", []),
-            is_admin=False
+            is_admin=g.is_admin
         )
 
         return jsonify({
@@ -74,12 +84,16 @@ def add_booking():
 
 # Cancels a booking by its ID. Only the user who created the booking or an admin can cancel it.
 @booking_api.route("/<int:booking_id>", methods=["DELETE"])
+@login_required
 def remove_booking(booking_id):
+    if not valid_csrf_token():
+        return jsonify({"error": "Invalid CSRF token"}), 403
+
     try:
         cancel_booking(
             booking_id=booking_id,
-            user_id=1,
-            is_admin=False
+            user_id=g.user_id,
+            is_admin=g.is_admin
         )
 
         return jsonify({
@@ -104,11 +118,15 @@ def remove_booking(booking_id):
 
 # Edits a booking by its ID
 @booking_api.route("/<int:booking_id>", methods=["PUT"])
+@login_required
 def edit_booking(booking_id):
     data = request.get_json(silent=True)
 
     if not isinstance(data, dict):
         return jsonify({"error": "Invalid request body"}), 400
+
+    if not valid_csrf_token():
+        return jsonify({"error": "Invalid CSRF token"}), 403
 
     try:
         start_time = datetime.fromisoformat(data.get("start_time", ""))
@@ -116,13 +134,13 @@ def edit_booking(booking_id):
 
         modify_booking(
             booking_id=booking_id,
-            user_id=1,
+            user_id=g.user_id,
             booking_type=data.get("booking_type"),
             title=data.get("title"),
             start_time=start_time,
             end_time=end_time,
             pc_ids=data.get("pc_ids", []),
-            is_admin=False
+            is_admin=g.is_admin
         )
 
         return jsonify({

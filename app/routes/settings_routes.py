@@ -1,10 +1,12 @@
 from flask import Blueprint, jsonify, current_app
 from app.repositories.settings_repository import get_booking_settings
+from app.services.authentication_service import login_required
 
 settings_api = Blueprint("settings_api", __name__, url_prefix="/api/settings")
 
 
 @settings_api.route("", methods=["GET"])
+@login_required
 def get_settings():
     try:
         settings = get_booking_settings()

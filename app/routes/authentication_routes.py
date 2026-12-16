@@ -127,21 +127,11 @@ def logout():
 @authentication_api.route("/me", methods=["GET"])
 @login_required
 def get_current_user():
-    try:
-        user = get_user_by_firebase_uid(g.uid)
-
-        if user is None:
-            return jsonify({"error": "User account not found"}), 404
-
-        return jsonify({
-            "user_id": user["user_id"],
-            "uid": user["firebase_uid"],
-            "name": user["full_name"],
-            "email": user["email"],
-            "role": user["role_name"],
-            "picture": g.firebase_user.get("picture")
-        })
-
-    except Exception:
-        current_app.logger.exception("Failed to retrieve user")
-        return jsonify({"error": "Unable to retrieve user"}), 500
+    return jsonify({
+        "user_id": g.user["user_id"],
+        "uid": g.user["firebase_uid"],
+        "name": g.user["full_name"],
+        "email": g.user["email"],
+        "role": g.user["role_name"],
+        "picture": g.firebase_user.get("picture")
+    })

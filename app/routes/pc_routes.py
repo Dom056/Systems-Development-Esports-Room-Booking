@@ -1,11 +1,13 @@
 from datetime import datetime
 from flask import Blueprint, jsonify, current_app, request
 from app.repositories.pc_repository import get_all_pcs, get_pc_availability
+from app.services.authentication_service import login_required
 
 pc_api = Blueprint("pc_api", __name__, url_prefix="/api/pcs")
 
 
 @pc_api.route("", methods=["GET"])
+@login_required
 def get_pcs():
     try:
         pcs = get_all_pcs()
@@ -16,6 +18,7 @@ def get_pcs():
         return jsonify({"error": "Failed to retrieve PCs"}), 500
 
 @pc_api.route("/availability", methods=["GET"])
+@login_required
 def check_availability():
     try:
         start_time = datetime.fromisoformat(
