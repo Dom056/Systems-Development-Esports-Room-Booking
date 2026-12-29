@@ -212,3 +212,38 @@ def update_booking(
                 INSERT INTO booking_pcs (booking_id, pc_id)
                 VALUES (%s, %s);
             """, (booking_id, pc_id))
+
+# Retrieves all bookings for a specific user, can optionally include booking history based on the history parameter.
+def get_user_bookings(user_id, history=False):
+    connection = get_db_connection()
+    # Used to retrieve either past bookings (confirmed or cancelled) or only upcoming bookings.
+    if history:
+        condition = "(b.status = 'cancelled' OR b.end_time <= CURRENT_TIMESTAMP)"
+        order = "DESC"
+    else:
+        condition = "b.status = 'confirmed' AND b.end_time > CURRENT_TIMESTAMP"
+        order = "ASC"
+
+    try:
+        with connection.cursor(cursor_factory=RealDictCursor) as cursor:
+            cursor.execute(f"""
+                SELECT b.booking_id, b.title, b.booking_type,
+                       b.start_time, b.end_time, b.status,
+                       COALESCE(
+                           ARRAY_AGG(p.pc_number ORDER BY p.pc_number)
+                           FILTER (WHERE p.pc_number IS NOT NULL),
+                           ARRAY[]::INTEGER[]
+                       ) AS pc_numbers
+                FROM bookings b
+                LEFT JOIN booking_pcs bp ON b.booking_id = bp.booking_id
+                LEFT JOIN pcs p ON bp.pc_id = p.pc_id
+                WHERE b.user_id = %s
+                  AND {condition}
+                GROUP BY b.booking_id
+                ORDER BY b.start_time {order};
+            """, (user_id,))
+
+            return cursor.fetchall()
+
+    finally:
+        connection.close()

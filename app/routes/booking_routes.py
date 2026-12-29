@@ -1,5 +1,5 @@
 from flask import Blueprint, jsonify, current_app, request, g
-from app.repositories.booking_repository import get_all_bookings
+from app.repositories.booking_repository import get_all_bookings, get_user_bookings
 from datetime import datetime
 
 from app.services.booking_service import (
@@ -165,3 +165,37 @@ def edit_booking(booking_id):
     except Exception:
         current_app.logger.exception("Failed to modify booking")
         return jsonify({"error": "Failed to modify booking"}), 500
+
+# Retrieves all current bookings for the user.
+@booking_api.route("/me", methods=["GET"])
+@login_required
+def get_my_bookings():
+    try:
+        bookings = get_user_bookings(g.user_id)
+
+        for booking in bookings:
+            booking["start_time"] = booking["start_time"].isoformat()
+            booking["end_time"] = booking["end_time"].isoformat()
+
+        return jsonify(bookings), 200
+
+    except Exception:
+        current_app.logger.exception("Failed to retrieve personal bookings")
+        return jsonify({"error": "Unable to retrieve personal bookings"}), 500
+
+# Retrieves booking history for the user, either completed or cancelled bookings.
+@booking_api.route("/me/history", methods=["GET"])
+@login_required
+def get_my_booking_history():
+    try:
+        bookings = get_user_bookings(g.user_id, history=True)
+
+        for booking in bookings:
+            booking["start_time"] = booking["start_time"].isoformat()
+            booking["end_time"] = booking["end_time"].isoformat()
+
+        return jsonify(bookings), 200
+
+    except Exception:
+        current_app.logger.exception("Failed to retrieve booking history")
+        return jsonify({"error": "Unable to retrieve booking history"}), 500
