@@ -141,13 +141,14 @@ def get_booking_by_id(connection, booking_id):
         return cursor.fetchone()
 
 # Bookings are cancelled by updating their status instead of deleting them.
-def cancel_booking_by_id(connection, booking_id):
+def cancel_booking_by_id(connection, booking_id, cancellation_reason=None):
     with connection.cursor() as cursor:
         cursor.execute("""
             UPDATE bookings
-            SET status = 'cancelled'
+            SET status = 'cancelled',
+                cancellation_reason = %s
             WHERE booking_id = %s;
-        """, (booking_id,))
+        """, (cancellation_reason, booking_id))
 
 # checks if the user already has a booking on a specified day.
 def has_booking_on_date(user_id, booking_date, connection=None, exclude_booking_id=None):
@@ -228,7 +229,7 @@ def get_user_bookings(user_id, history=False):
         with connection.cursor(cursor_factory=RealDictCursor) as cursor:
             cursor.execute(f"""
                 SELECT b.booking_id, b.title, b.booking_type,
-                       b.start_time, b.end_time, b.status,
+                       b.start_time, b.end_time, b.status, b.cancellation_reason,
                        COALESCE(
                            ARRAY_AGG(p.pc_number ORDER BY p.pc_number)
                            FILTER (WHERE p.pc_number IS NOT NULL),
@@ -247,3 +248,29 @@ def get_user_bookings(user_id, history=False):
 
     finally:
         connection.close()
+
+# Retrieves all bookings that are affected by a faulty PC.
+def get_affected_bookings(connection, pc_id):
+    with connection.cursor(cursor_factory=RealDictCursor) as cursor:
+        cursor.execute("""
+            SELECT b.booking_id, b.user_id, b.title,
+                   b.start_time, b.end_time, b.booking_type
+            FROM bookings b
+            JOIN booking_pcs bp ON b.booking_id = bp.booking_id
+            WHERE bp.pc_id = %s
+              AND b.status = 'confirmed'
+              AND b.end_time > CURRENT_TIMESTAMP
+            ORDER BY b.start_time;
+        """, (pc_id,))
+
+        return cursor.fetchall()
+    
+# Updates a booking affected by a faulty PC and replaces it with a new PC.
+def replace_booking_pc(connection, booking_id, old_pc_id, new_pc_id):
+    with connection.cursor() as cursor:
+        cursor.execute("""
+            UPDATE booking_pcs
+            SET pc_id = %s
+            WHERE booking_id = %s
+              AND pc_id = %s;
+        """, (new_pc_id, booking_id, old_pc_id))

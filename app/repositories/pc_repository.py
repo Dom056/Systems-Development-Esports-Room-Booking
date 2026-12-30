@@ -60,3 +60,15 @@ def get_pc_availability(start_time, end_time, connection=None, exclude_booking_i
     finally:
         if owns_connection:
             connection.close()
+
+# Admin function to update the operational status of a PC in the database.
+def update_pc_status(connection, pc_id, is_operational):
+    with connection.cursor(cursor_factory=RealDictCursor) as cursor:
+        cursor.execute("""
+            UPDATE pcs
+            SET is_operational = %s
+            WHERE pc_id = %s
+            RETURNING pc_id, pc_number, is_operational;
+        """, (is_operational, pc_id))
+
+        return cursor.fetchone()

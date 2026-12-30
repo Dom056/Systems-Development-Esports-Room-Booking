@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS bookings (
     end_time TIMESTAMPTZ NOT NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'confirmed'
         CHECK (status IN ('confirmed', 'cancelled')),
+        cancellation_reason VARCHAR(255),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CHECK (end_time > start_time)
